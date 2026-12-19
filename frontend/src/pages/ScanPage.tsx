@@ -8,10 +8,14 @@ import {
   QrCode,
   UserRound,
   Mic,
+  Square,
   X,
   Camera,
 } from "lucide-react";
-import type { useVoicePayment } from "../hooks/useVoicePayment";
+import {
+  speechLanguages,
+  type useVoicePayment,
+} from "../hooks/useVoicePayment";
 import { api } from "../lib/api";
 import { amount, type Payment, type Checkout } from "../lib/services";
 import { demoQr } from "../lib/mockData";
@@ -435,6 +439,21 @@ export function ScanPage({
                   </>
                 ) : (
                   <>
+                    <label className="flex flex-wrap items-center gap-2 text-sm">
+                      Voice language
+                      <select
+                        className="rounded border border-slate-300 bg-white px-2 py-1"
+                        value={voice.speechLocale}
+                        disabled={voice.listening || voice.busy}
+                        onChange={(e) => voice.setSpeechLocale(e.target.value)}
+                      >
+                        {speechLanguages.map(({ value, label }) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                     <form
                       className="command"
                       onSubmit={(e) => {
@@ -444,10 +463,13 @@ export function ScanPage({
                     >
                       <button
                         type="button"
-                        aria-label="Listen"
+                        aria-label={
+                          voice.listening ? "Stop listening" : "Start listening"
+                        }
+                        disabled={voice.busy}
                         onClick={voice.listen}
                       >
-                        <Mic />
+                        {voice.listening ? <Square /> : <Mic />}
                       </button>
                       <input
                         aria-label="Scanner assistant"
@@ -455,13 +477,24 @@ export function ScanPage({
                           voice.listening ? "Listening…" : "Send ₹10 to Ramu"
                         }
                         value={voice.text}
+                        readOnly={voice.listening}
                         maxLength={500}
                         onChange={(e) => voice.setText(e.target.value)}
                       />
-                      <button disabled={voice.busy || !voice.text.trim()}>
+                      <button
+                        disabled={
+                          voice.busy || voice.listening || !voice.text.trim()
+                        }
+                      >
                         Go
                       </button>
                     </form>
+                    {voice.listening && (
+                      <p role="status">
+                        Speak, then tap the microphone again to stop. Review the
+                        text before pressing Go.
+                      </p>
+                    )}
                     {voice.error && <p role="alert">{voice.error}</p>}
                     {voice.reply && (
                       <>

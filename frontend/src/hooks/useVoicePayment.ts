@@ -6,13 +6,30 @@ type Recognition = {
   continuous: boolean;
   interimResults: boolean;
   start(): void;
+  stop(): void;
   abort(): void;
-  onresult:
-    | ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void)
-    | null;
-  onerror: (() => void) | null;
+  onresult: ((e: { results: SpeechSegments }) => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
   onend: (() => void) | null;
 };
+type SpeechSegments = ArrayLike<ArrayLike<{ transcript: string }>>;
+export const speechLanguages = [
+  { value: "en-IN", label: "English (India)" },
+  { value: "hi-IN", label: "हिन्दी / Hinglish" },
+  { value: "bn-IN", label: "বাংলা" },
+  { value: "kn-IN", label: "ಕನ್ನಡ" },
+] as const;
+// Recognition events include the current result list, not just the latest
+// fragment. Rebuild it instead of appending duplicate interim hypotheses.
+export function speechTranscript(results: SpeechSegments) {
+  return Array.from(results)
+    .map((result) => result[0]?.transcript?.trim() ?? "")
+    .filter(Boolean)
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 500);
+}
 type Engine = new () => Recognition;
 function engine() {
   const w = window as Window & {
@@ -39,11 +56,21 @@ export function useVoicePayment(
     [busy, setBusy] = useState(false);
   const mic = useRef<Recognition | null>(null),
     pending = useRef<AbortController | null>(null);
-  const locale = useRef(recognitionLocale(navigator.languages));
+  const [speechLocale, setSpeechLocale] = useState(() =>
+    recognitionLocale(navigator.languages),
+  );
+  const finishing = useRef(false);
+  const transcript = useRef("");
+  const captureTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retry = useRef<{ text: string; key: string } | null>(null);
   const stopMic = useCallback(() => {
     const r = mic.current;
     mic.current = null;
+    finishing.current = false;
+    if (captureTimer.current !== null) {
+      clearTimeout(captureTimer.current);
+      captureTimer.current = null;
+    }
     if (r) {
       r.onresult = null;
       r.onerror = null;
@@ -60,7 +87,7 @@ export function useVoicePayment(
     pending.current = null;
     window.speechSynthesis?.cancel();
     retry.current = null;
-    locale.current = recognitionLocale(navigator.languages);
+    transcript.current = "";
     setText("");
     setReply(null);
     setError("");
@@ -81,7 +108,7 @@ export function useVoicePayment(
   }, [terminate]);
   async function submit(input = text) {
     const value = input.trim();
-    if (!enabled || pending.current || !value) return;
+    if (!enabled || pending.current || mic.current || !value) return;
     stopMic();
     window.speechSynthesis?.cancel();
     setReply(null);
@@ -113,7 +140,6 @@ export function useVoicePayment(
       retry.current = null;
       setReply(result);
       setText("");
-      locale.current = result.detectedLocale;
       responseClick();
       if (
         window.speechSynthesis &&
@@ -140,7 +166,15 @@ export function useVoicePayment(
   function listen() {
     if (!enabled || pending.current) return;
     if (mic.current) {
-      stopMic();
+      // Stop gracefully so Chrome can deliver its last final result.
+      if (!finishing.current) {
+        finishing.current = true;
+        try {
+          mic.current.stop();
+        } catch {
+          stopMic();
+        }
+      }
       return;
     }
     const Recognition = engine();
@@ -152,35 +186,65 @@ export function useVoicePayment(
     prepareAudio();
     setError("");
     setReply(null);
+    transcript.current = "";
+    setText("");
     try {
       const r = new Recognition();
       mic.current = r;
-      r.lang = locale.current;
-      r.continuous = false;
-      r.interimResults = false;
+      finishing.current = false;
+      r.lang = speechLocale;
+      r.continuous = true;
+      r.interimResults = true;
       r.onresult = (e) => {
         if (mic.current !== r) return;
-        const value = e.results[0]?.[0]?.transcript ?? "";
-        stopMic();
-        setText(value);
-        void submit(value);
+        transcript.current = speechTranscript(e.results);
+        setText(transcript.current);
       };
-      r.onerror = () => {
+      r.onerror = (e) => {
         if (mic.current === r) {
           stopMic();
+          const messages: Record<string, string> = {
+            "not-allowed":
+              "Microphone permission denied. Allow access in your browser.",
+            "audio-capture":
+              "No microphone detected. Check your microphone settings.",
+            network:
+              "Speech recognition network error. Check your internet connection.",
+            "no-speech": "No speech detected. Try again or type your request.",
+            "language-not-supported":
+              "This speech language is unavailable in your browser. Choose another language.",
+          };
           setError(
-            "Could not hear you. Check microphone access or type your request.",
+            messages[e.error] ??
+              "Could not hear you. Try speaking again or type your request.",
           );
         }
       };
       r.onend = () => {
         if (mic.current === r) {
           mic.current = null;
+          finishing.current = false;
+          if (captureTimer.current !== null) {
+            clearTimeout(captureTimer.current);
+            captureTimer.current = null;
+          }
           setListening(false);
+          if (!transcript.current)
+            setError("No speech detected. Tap the microphone to try again.");
         }
       };
       r.start();
       setListening(true);
+      captureTimer.current = setTimeout(() => {
+        if (mic.current === r && !finishing.current) {
+          finishing.current = true;
+          try {
+            r.stop();
+          } catch {
+            stopMic();
+          }
+        }
+      }, 30000);
     } catch {
       stopMic();
       setError("Microphone unavailable. Please use text.");
@@ -200,6 +264,14 @@ export function useVoicePayment(
     listening,
     busy,
     error,
+    speechLocale,
+    setSpeechLocale: (value: string) => {
+      if (
+        !mic.current &&
+        speechLanguages.some((language) => language.value === value)
+      )
+        setSpeechLocale(value);
+    },
     terminate,
     submit,
     listen,

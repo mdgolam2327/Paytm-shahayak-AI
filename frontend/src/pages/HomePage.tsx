@@ -15,7 +15,10 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import type { useVoicePayment } from "../hooks/useVoicePayment";
+import {
+  speechLanguages,
+  type useVoicePayment,
+} from "../hooks/useVoicePayment";
 import type { Draft } from "../lib/api";
 import type { Purpose } from "../lib/supabase";
 import {
@@ -314,6 +317,21 @@ export function HomePage({
           <div className="assistant-title">
             <AudioLines size={21} /> Rakshak AI
           </div>
+          <label className="flex flex-wrap items-center gap-2 text-sm">
+            Voice language
+            <select
+              className="rounded border border-slate-300 bg-white px-2 py-1"
+              value={voice.speechLocale}
+              disabled={voice.listening || voice.busy}
+              onChange={(e) => voice.setSpeechLocale(e.target.value)}
+            >
+              {speechLanguages.map(({ value, label }) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
           <form
             id="voice"
             className="command"
@@ -337,6 +355,7 @@ export function HomePage({
               ref={input}
               aria-label="Payment request"
               value={voice.text}
+              readOnly={voice.listening}
               onChange={(e) => voice.setText(e.target.value)}
               placeholder={
                 voice.listening ? "Listening…" : "Speak or type a request"
@@ -345,14 +364,24 @@ export function HomePage({
             />
             <button
               className="cyan-btn"
-              disabled={voice.busy || !voice.text.trim()}
+              disabled={voice.busy || voice.listening || !voice.text.trim()}
             >
               Go
             </button>
           </form>
+          {voice.listening && (
+            <p role="status">
+              Speak, then tap the microphone again to stop. Review the text
+              before pressing Go.
+            </p>
+          )}
           <div className="chips">
             {examples.slice(0, 2).map((s) => (
-              <button key={s} disabled={voice.busy} onClick={() => ask(s)}>
+              <button
+                key={s}
+                disabled={voice.busy || voice.listening}
+                onClick={() => ask(s)}
+              >
                 {s}
               </button>
             ))}

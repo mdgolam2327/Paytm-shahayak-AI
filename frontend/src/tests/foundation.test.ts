@@ -13,7 +13,7 @@ import {
   intentRequest,
   destination,
 } from "../lib/api";
-import { recognitionLocale } from "../hooks/useVoicePayment";
+import { recognitionLocale, speechTranscript } from "../hooks/useVoicePayment";
 vi.hoisted(() => {
   vi.stubEnv("VITE_SUPABASE_URL", "");
   vi.stubEnv("VITE_SUPABASE_ANON_KEY", "");
@@ -85,6 +85,24 @@ it("selects supported speech locales", () => {
   expect(recognitionLocale(["kn-IN"])).toBe("kn-IN");
   expect(recognitionLocale(["bn-BD"])).toBe("bn-IN");
   expect(recognitionLocale(["de"])).toBe("en-IN");
+});
+it("combines all speech segments without repeating provisional results", () => {
+  expect(
+    speechTranscript([
+      [{ transcript: "Send ten" }],
+      [{ transcript: "rupees to Ramu" }],
+    ]),
+  ).toBe("Send ten rupees to Ramu");
+  expect(
+    speechTranscript([
+      [{ transcript: "राम को" }],
+      [{ transcript: "दस रुपये भेजो" }],
+    ]),
+  ).toBe("राम को दस रुपये भेजो");
+  expect(speechTranscript([])).toBe("");
+  expect(speechTranscript([[{ transcript: "x".repeat(600) }]])).toHaveLength(
+    500,
+  );
 });
 it("routes actions to review surfaces", () => {
   expect(destination("OPEN_SCANNER")).toBe("/scan");
