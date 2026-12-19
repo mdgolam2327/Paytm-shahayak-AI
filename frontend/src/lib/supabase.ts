@@ -18,7 +18,7 @@ export const configError = demo
 const client =
   !demo && !configError
     ? createClient(url, key, {
-        auth: { persistSession: false, detectSessionInUrl: false },
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
       })
     : null;
 export const phoneSchema = z.string().regex(/^[6-9]\d{9}$/);
@@ -78,17 +78,45 @@ export async function verifyCode(
   )
     throw invalid();
   clearChallenge();
-  return { masked: maskPhone(phone) };
+  const profile={masked:maskPhone(phone)};
+  if(local && demo && typeof window!=="undefined"){
+    try{localStorage.setItem(demoKey,phone.slice(-4))}catch{}
+  }
+  return profile;
+}
+const demoKey="rakshak.local-demo.v1";
+export async function restoreProfile():Promise<Profile|null>{
+ if(configError)return null;
+ if(client){
+  const {data,error}=await client.auth.getSession();
+  if(error)throw error;
+  if(!data.session)return null;
+  const check=await client.auth.getUser();
+  if(check.error){
+    if(check.error.status===401||check.error.status===403)return null;
+    throw check.error
+  }
+  return check.data.user?.phone?{masked:maskPhone(check.data.user.phone)}:null
+ }
+ if(local&&demo&&typeof window!=="undefined"){
+  try{const last=localStorage.getItem(demoKey);if(last&&/^[0-9]{4}$/.test(last))return {masked:maskPhone(last)}}catch{}
+ }
+ return null
 }
 export function watchLogout(onEnd: () => void) {
   const sub = client?.auth.onAuthStateChange((event) => {
     if (event === "SIGNED_OUT") onEnd();
   });
-  return () => sub?.data.subscription.unsubscribe();
+  const sync=(e:StorageEvent)=>{if((e.key===demoKey||e.key===null)&&!e.newValue)onEnd()};
+  if(local&&demo)window.addEventListener("storage",sync);
+  return ()=>{sub?.data.subscription.unsubscribe();window.removeEventListener("storage",sync)};
 }
 export async function logout() {
   clearChallenge();
-  if (client) await client.auth.signOut({ scope: "local" });
+  if(client){
+    const {error}=await client.auth.signOut({scope:"local"});
+    if(error)throw error
+  }else if(local&&demo&&typeof window!=="undefined") localStorage.removeItem(demoKey);
 }
 export async function authorizedFetch(url: string, init: RequestInit) {
   if (configError) throw Error(configError);

@@ -28,7 +28,7 @@ import { BottomNav } from "./components/layout/BottomNav";
 import {
   demo,
   logout,
-  watchLogout,
+  watchLogout, restoreProfile,
   type Purpose,
   type Profile,
 } from "./lib/supabase";
@@ -70,6 +70,7 @@ function Workspace({
       );
       if (route === "/") setDraft(data);
     },
+    location.pathname==="/" ? finish : undefined,
   );
   const { terminate } = voice;
   useEffect(() => {
@@ -231,10 +232,19 @@ function Session() {
     setPayment(null);
     setReceipts([]);
   }
-  useEffect(() => watchLogout(clear), []);
+  const [loadingSession,loading]=useState(true);
+  const [failure,fail]=useState(false);
+  useEffect(()=>{
+    let active=true;
+    const stop=watchLogout(()=>{active=false;clear();fail(false);loading(false)});
+    void restoreProfile().then(p=>{if(active)setProfile(p)}).catch(()=>{if(active)fail(true)}).finally(()=>{if(active)loading(false)});
+    return ()=>{active=false;stop()}
+  },[]);
   useEffect(() => {
     if (location.pathname !== "/secure-pin") setPayment(null);
   }, [location.pathname]);
+  if(loadingSession)return <p role="status">Checking sign-in…</p>;
+  if(failure)return <section className="panel"><p>Could not verify your session. Check your connection.</p><button onClick={()=>window.location.reload()}>Retry</button></section>;
   if (profile && location.pathname === "/secure-pin")
     return payment ? (
       <SecurePinPage
@@ -274,8 +284,8 @@ function Session() {
         navigate("/secure-pin");
       }}
       exit={() => {
-        clear();
-        void logout().catch(() => {});
+        loading(true);
+        void logout().then(clear).catch(()=>window.alert("Logout failed. Reconnect and try again.")).finally(()=>loading(false));
       }}
     />
   );
