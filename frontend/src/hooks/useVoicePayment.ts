@@ -1,7 +1,10 @@
+import {numberFlow} from "./numberFlow";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, destination, type Draft, type Reply } from "../lib/api";
 import { prepareAudio, responseClick } from "../lib/sound";
 import {capture} from "../lib/audioCapture";
+import {dialogue,clean} from "./dialogue";
+import type {Checkout} from "../lib/services";
 type Recognition = {
   lang: string;
   continuous: boolean;
@@ -50,7 +53,9 @@ export function recognitionLocale(languages: readonly string[]) {
 export function useVoicePayment(
   enabled: boolean,
   onDraft: (route: ReturnType<typeof destination>, draft: Draft) => void,
+  hands?:Checkout,
 ) {
+  const [question,setQuestion]=useState("");
   const [text, setText] = useState(""),
     [reply, setReply] = useState<Reply | null>(null),
     [error, setError] = useState("");
@@ -87,6 +92,7 @@ export function useVoicePayment(
   }, []);
   const terminate = useCallback(() => {
     stopMic();
+    setQuestion("");
     pending.current?.abort();
     pending.current = null;
     window.speechSynthesis?.cancel();
@@ -110,8 +116,38 @@ export function useVoicePayment(
       terminate();
     };
   }, [terminate]);
-  async function submit(input = text) {
-    const value = input.trim();
+  function ask(q:string,signal:AbortSignal,lang:string){
+    setQuestion("Speaking · "+q);
+    return new Promise<string>((resolve,reject)=>{
+      const Engine=engine();
+      if(!Engine||!window.speechSynthesis||typeof SpeechSynthesisUtterance==="undefined"){reject(Error("Voice prompts unavailable. Use manual review."));return}
+      const phrase=new SpeechSynthesisUtterance(q);phrase.lang=lang;
+      let r:Recognition|undefined,ended=false;
+      const cancel=()=>end("");
+      const timer=setTimeout(cancel,35000);
+      function end(v:string){
+        if(ended)return;ended=true;clearTimeout(timer);
+        signal.removeEventListener("abort",cancel);
+        phrase.onend=null;phrase.onerror=null;
+        if(r){r.onresult=null;r.onerror=null;r.onend=null;try{r.abort()}catch{}}
+        window.speechSynthesis.cancel();
+        if(v==="__silence__")resolve("");else if(v)resolve(v);else reject(Error("No clear reply. Start again or use manual review."))
+      }
+      signal.addEventListener("abort",cancel,{once:true});
+      phrase.onerror=cancel;
+      phrase.onend=()=>{if(ended||signal.aborted)return;
+        try{
+        r=new Engine();r.lang=lang;r.continuous=false;r.interimResults=false;
+        r.onresult=e=>{if((e.results[0] as {isFinal?:boolean})?.isFinal===true)end(speechTranscript(e.results))};
+        r.onerror=e=>e.error==="no-speech"?end("__silence__"):cancel();
+        r.onend=()=>end("__silence__");r.start();setQuestion("Listening · "+q)
+        }catch{cancel()}
+      };
+      window.speechSynthesis.speak(phrase)
+    })
+  }
+  async function submit(input = text, spoken=false) {
+    const value = spoken ? input.trim().replace(/[.!?।]+$/u,"") : input.trim();
     if (!enabled || pending.current || cloud.current || mic.current || !value) return;
     stopMic();
     window.speechSynthesis?.cancel();
@@ -133,6 +169,10 @@ export function useVoicePayment(
     pending.current = controller;
     setBusy(true);
     try {
+      if(spoken && hands){
+        setText("");
+        if(await numberFlow(value,controller.signal,q=>ask(q,controller.signal,speechLocale==="auto"?"en-IN":speechLocale),hands))return;
+      }
       if (retry.current?.text !== value)
         retry.current = { text: value, key: crypto.randomUUID() };
       const result = await api.parse(
@@ -142,6 +182,12 @@ export function useVoicePayment(
       );
       if (controller.signal.aborted) return;
       retry.current = null;
+      if(spoken && hands && "intent" in result && result.intent==="PAY_CONTACT" && !/\b(?:cancel|stop|not|never|don.t|no)\b|বাতিল|না |नहीं|मत /iu.test(clean(value))){
+        const lang=speechLocale==="auto"?result.detectedLocale:speechLocale;
+        setText("");
+        await dialogue(result,lang,controller.signal,q=>ask(q,controller.signal,lang),hands);
+        return
+      }
       setReply(result);
       setText("");
       responseClick();
@@ -156,6 +202,9 @@ export function useVoicePayment(
         window.speechSynthesis.speak(phrase);
       }
     } catch (e) {
+      if(!controller.signal.aborted && spoken && hands && e instanceof Error && /^(High risk|Cancelled|Amount unclear|Contact not recognised|Recipient unclear|Confirmation unclear)/.test(e.message) && window.speechSynthesis){
+          const notice=new SpeechSynthesisUtterance(e.message);notice.lang="en-IN";window.speechSynthesis.speak(notice)
+        }
       if (!controller.signal.aborted)
         setError(
           e instanceof Error ? e.message : "Please type your request again.",
@@ -163,6 +212,7 @@ export function useVoicePayment(
     } finally {
       if (pending.current === controller) {
         pending.current = null;
+        setQuestion("");
         setBusy(false);
       }
     }
@@ -173,7 +223,7 @@ export function useVoicePayment(
     if(speechLocale==="auto"){
       if(!window.confirm("Send up to 15 seconds of voice to Groq for transcription? Never speak a PIN or OTP."))return;
       window.speechSynthesis?.cancel();setText("");setReply(null);setError("");setListening(true);
-      cloud.current=capture((t,e)=>{cloud.current=null;setListening(false);setText(t);setError(e)});
+      cloud.current=capture((t,e)=>{cloud.current=null;setListening(false);setText(t);setError(e);if(t&&hands)void submit(t,true)});
       return
     }
     if (mic.current) {
@@ -204,12 +254,14 @@ export function useVoicePayment(
       mic.current = r;
       finishing.current = false;
       r.lang = speechLocale;
-      r.continuous = true;
+      let finalText="";
+      r.continuous = !hands;
       r.interimResults = true;
       r.onresult = (e) => {
         if (mic.current !== r) return;
         transcript.current = speechTranscript(e.results);
         setText(transcript.current);
+        if(hands && Array.from(e.results).every(x=>(x as {isFinal?:boolean}).isFinal===true)) finalText=transcript.current;
       };
       r.onerror = (e) => {
         if (mic.current === r) {
@@ -240,7 +292,8 @@ export function useVoicePayment(
             captureTimer.current = null;
           }
           setListening(false);
-          if (!transcript.current)
+          if(finalText && hands)void submit(finalText,true);
+          else if (!transcript.current)
             setError("No speech detected. Tap the microphone to try again.");
         }
       };
@@ -269,6 +322,7 @@ export function useVoicePayment(
     }
   }
   return {
+    question,
     text,
     setText,
     reply,

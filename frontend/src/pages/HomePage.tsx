@@ -349,7 +349,7 @@ export function HomePage({
               disabled={voice.busy}
               onClick={() => (enabled ? voice.listen() : setPrompt(true))}
             >
-              {voice.listening ? <Square /> : <Mic size={20} />}
+              {voice.busy && voice.question ? <AudioLines size={21}/> : voice.listening ? <Square /> : <Mic size={20} />}
             </button>
             <input
               ref={input}
@@ -369,10 +369,10 @@ export function HomePage({
               Go
             </button>
           </form>
+          {voice.busy && <div role="status">{voice.question||"Voice session active · Checking request…"} <button type="button" onClick={voice.terminate}>Cancel</button></div>}
           {voice.listening && (
             <p role="status">
-              Speak, then tap the microphone again to stop. Review the text
-              before pressing Go.
+              Say the amount and contact, then pause. Wait for the question before answering.
             </p>
           )}
           <div className="chips">
