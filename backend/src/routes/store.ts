@@ -177,6 +177,14 @@ export class Store {
     this.items.set(id, updated);
     return updated;
   }
+  async activity(uid:string){
+    if(!this.db)return null;
+    const {data,error,count}=await this.db.from("transactions").select("status,amount_inr,fee_inr",{count:"exact"}).eq("user_id",uid).gte("created_at",new Date(Date.now()-604800000).toISOString()).lte("created_at",new Date().toISOString()).order("created_at",{ascending:false}).limit(1000);
+    if(error||!data)throw Error("Activity unavailable");
+    const n=(status:string)=>data.filter(r=>r.status===status).length;
+    const total=(key:"amount_inr"|"fee_inr")=>data.reduce((a,r)=>a+(r.status==="SUCCESS"?Math.round(Number(r[key])*100):0),0)/100;
+    return {pending:n("PENDING"),failed:n("FAILED"),refunded:n("REFUNDED"),success:total("amount_inr"),fees:total("fee_inr"),partial:count===null||count>data.length}
+  }
   async transaction(uid: string, rrn: string): Promise<Transaction | null> {
     if (!this.db)
       return rrn === demoTransaction.utr_rrn ? demoTransaction : null;

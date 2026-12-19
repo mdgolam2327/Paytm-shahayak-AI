@@ -4,6 +4,7 @@ import { ArrowRight, ShieldCheck } from "lucide-react";
 import { api } from "../lib/api";
 import type { Weekly } from "../lib/contracts";
 import { NetAcceptanceCards } from "../components/business/NetAcceptanceCards";
+import {ImportPanel} from "../lib/ImportPanel";
 export function BusinessPage() {
   const [data, setData] = useState<Weekly | null>(null),
     [error, setError] = useState(false),
@@ -34,6 +35,7 @@ export function BusinessPage() {
           Open business analyst <ArrowRight size={18} />
         </Link>
       </div>
+      <ImportPanel/>
       {data ? (
         <>
           <NetAcceptanceCards data={data} />

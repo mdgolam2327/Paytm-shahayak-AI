@@ -171,6 +171,8 @@ const post = (value: unknown): RequestInit => ({
   body: JSON.stringify(value),
 });
 export const api = {
+  transcribe:(body:Blob,signal:AbortSignal)=>call("voice/transcribe",z.object({text:z.string()}),{method:"POST",body,signal}),
+  activity:()=>call("activity",z.object({pending:z.number(),failed:z.number(),refunded:z.number(),success:z.number(),fees:z.number(),partial:z.boolean()}).nullable()),
   risk: (
     amountInr: number,
     vpa: string,

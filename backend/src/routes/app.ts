@@ -18,6 +18,7 @@ import {
   evidence,
   type purpose,
 } from "./store.js";
+import {transcribe} from "./transcribe.js";
 const message = z.string().trim().min(1).max(500);
 const range = z.coerce.number().int().min(7).max(365).default(30);
 export function createApp(config = env, ai = configuredAI(config)) {
@@ -43,6 +44,8 @@ export function createApp(config = env, ai = configuredAI(config)) {
       }
       next();
     };
+  router.post("/voice/transcribe",requireConsent("voice_assistant"),express.raw({type:"audio/*",limit:"2mb"}),transcribe);
+  router.get("/activity",requireConsent("weekly_check"),async(_,res)=>{res.json(await store.activity(res.locals.userId))});
   router.get("/consent", async (_, res) => {
     res.json(await store.consents(res.locals.userId));
   });

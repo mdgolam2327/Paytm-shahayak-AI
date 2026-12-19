@@ -375,10 +375,10 @@ export function ScanPage({
                 ) : (
                   <div className="stack">
                     <label>
-                      QR image, bill photo or text file
+                      QR image, bill photo, text PDF or text file
                       <input
                         type="file"
-                        accept="image/png,image/jpeg,image/webp,text/plain"
+                        accept="image/png,image/jpeg,image/webp,text/plain,application/pdf,.pdf"
                         onChange={(e) => {
                           const file = e.target.files?.[0];
                           if (file) void decode(file);

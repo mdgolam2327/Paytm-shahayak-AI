@@ -17,10 +17,11 @@ export function readFrame(
 }
 export async function readFile(file: File, signal: AbortSignal) {
   if (file.size > 8 * 1024 * 1024) throw Error("Choose a file under 8 MB.");
+  if(file.type==="application/pdf" || /\.pdf$/i.test(file.name)) return (await import("./pdf")).extract(file,signal);
   if (file.type === "text/plain" || file.name.endsWith(".txt"))
     return file.text();
   if (!["image/png", "image/jpeg", "image/webp"].includes(file.type))
-    throw Error("Use PNG, JPEG, WebP or plain text.");
+    throw Error("Use PNG, JPEG, WebP, PDF or plain text.");
   const bitmap = await createImageBitmap(file);
   try {
     if (bitmap.width * bitmap.height > 24000000)

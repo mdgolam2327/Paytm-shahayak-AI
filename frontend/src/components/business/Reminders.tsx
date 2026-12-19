@@ -1,3 +1,4 @@
+import {calendar} from "../../lib/calendar";
 import { useEffect, useRef, useState } from "react";
 import type { Reminder, Suggestion } from "../../lib/contracts";
 import { api } from "../../lib/api";
@@ -172,6 +173,7 @@ export function Reminders({ suggestions }: { suggestions: Suggestion[] }) {
       {rows.map((r) => (
         <article key={r.id}>
           <b>{r.title}</b>
+          {r.status==="PENDING"&&<a download="Rakshak.ics" href={"data:text/calendar;charset=utf-8,"+encodeURIComponent(calendar(r.id,r.due_at))}>Save alert to calendar</a>}
           <small>
             {r.status} · {new Date(r.due_at).toLocaleString("en-IN")}
           </small>

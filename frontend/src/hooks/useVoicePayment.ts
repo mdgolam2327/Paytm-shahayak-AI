@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, destination, type Draft, type Reply } from "../lib/api";
 import { prepareAudio, responseClick } from "../lib/sound";
+import {capture} from "../lib/audioCapture";
 type Recognition = {
   lang: string;
   continuous: boolean;
@@ -14,6 +15,7 @@ type Recognition = {
 };
 type SpeechSegments = ArrayLike<ArrayLike<{ transcript: string }>>;
 export const speechLanguages = [
+  {value:"auto",label:"Auto · Groq cloud audio (15s)"},
   { value: "en-IN", label: "English (India)" },
   { value: "hi-IN", label: "हिन्दी / Hinglish" },
   { value: "bn-IN", label: "বাংলা" },
@@ -63,7 +65,9 @@ export function useVoicePayment(
   const transcript = useRef("");
   const captureTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retry = useRef<{ text: string; key: string } | null>(null);
+  const cloud=useRef<ReturnType<typeof capture>|null>(null);
   const stopMic = useCallback(() => {
+    cloud.current?.cancel(); cloud.current=null;
     const r = mic.current;
     mic.current = null;
     finishing.current = false;
@@ -108,7 +112,7 @@ export function useVoicePayment(
   }, [terminate]);
   async function submit(input = text) {
     const value = input.trim();
-    if (!enabled || pending.current || mic.current || !value) return;
+    if (!enabled || pending.current || cloud.current || mic.current || !value) return;
     stopMic();
     window.speechSynthesis?.cancel();
     setReply(null);
@@ -165,6 +169,13 @@ export function useVoicePayment(
   }
   function listen() {
     if (!enabled || pending.current) return;
+    if(cloud.current){cloud.current.finish();return}
+    if(speechLocale==="auto"){
+      if(!window.confirm("Send up to 15 seconds of voice to Groq for transcription? Never speak a PIN or OTP."))return;
+      window.speechSynthesis?.cancel();setText("");setReply(null);setError("");setListening(true);
+      cloud.current=capture((t,e)=>{cloud.current=null;setListening(false);setText(t);setError(e)});
+      return
+    }
     if (mic.current) {
       // Stop gracefully so Chrome can deliver its last final result.
       if (!finishing.current) {

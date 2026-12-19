@@ -13,9 +13,8 @@ export function WeeklyMoneyCheck({
   useEffect(() => {
     let live = true;
     if (enabled)
-      void api
-        .reminders()
-        .then((rows) => {
+      void Promise.all([api.reminders(),api.activity().catch(()=>undefined)])
+        .then(([rows,a]) => {
           const now = Date.now();
           const due = rows.filter(
             (r) =>
@@ -25,11 +24,10 @@ export function WeeklyMoneyCheck({
           ).length;
           if (live)
             setDetail(
-              "1 pending · 1 failed · " +
-                (1 + due) +
+              rows.filter(r=>r.status==="PENDING" && Date.parse(r.due_at)<now).length + " overdue · " + due +
                 " due · " +
                 rows.length +
-                " saved",
+                " saved"+(a===undefined?" · Activity unavailable":a===null?"":" · "+(a.partial?"Partial · ":"")+a.pending+" pending · "+a.failed+" failed · "+a.refunded+" refunded · ₹"+a.success+" successful · ₹"+a.fees+" fees"),
             );
         })
         .catch(() => {
