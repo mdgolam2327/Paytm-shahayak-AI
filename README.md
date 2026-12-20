@@ -1,4 +1,4 @@
-# Paytm Rakshak AI • Complete hackathon project
+# Rakshak AI • Complete hackathon project
 
 Independent simulation with all six parts in a single folder. No money moves. No live bank authentication, investment, booking or complaint submission is provided. Use fictional information and the practice codes only.
 
